@@ -1,0 +1,96 @@
+from pathlib import Path
+
+html = r'''<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>مار نئون | بازی مار</title>
+<style>
+:root{--bg:#080d1b;--panel:#111a2e;--cyan:#43f5d2;--pink:#ff4fa3;--gold:#ffd166;--text:#edf7ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0,#1a3150 0,#080d1b 55%);color:var(--text);font-family:Tahoma,Arial,sans-serif;display:flex;align-items:center;justify-content:center;padding:20px}
+.wrap{width:min(960px,100%)}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h1{margin:0;font-size:clamp(24px,4vw,38px);letter-spacing:-1px}.glow{color:var(--cyan);text-shadow:0 0 18px #43f5d288}
+.stats{display:flex;gap:10px;flex-wrap:wrap}.stat{background:#111a2edd;border:1px solid #314363;border-radius:14px;padding:10px 16px;min-width:105px;text-align:center;box-shadow:0 8px 25px #0003}.stat small{display:block;color:#91a9c7;font-size:11px;margin-bottom:5px}.stat b{font-size:21px;color:var(--gold)}
+.gamebox{position:relative;background:#0b1425;border:1px solid #29405e;border-radius:22px;padding:12px;box-shadow:0 25px 70px #0008,0 0 35px #43f5d21a}
+canvas{display:block;width:100%;aspect-ratio:1.55/1;border-radius:14px;background:#091426;touch-action:none}
+.overlay{position:absolute;inset:12px;border-radius:14px;background:#07101dcc;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;backdrop-filter:blur(5px)}
+.overlay.hidden{display:none}.modal{max-width:440px}.modal h2{font-size:30px;margin:0 0 10px;color:var(--cyan)}.modal p{line-height:1.9;color:#c1d0e5;margin:8px 0 18px}
+button{border:0;border-radius:12px;padding:12px 20px;font: bold 15px Tahoma;cursor:pointer;color:#06131b;background:linear-gradient(135deg,var(--cyan),#70b8ff);box-shadow:0 7px 22px #43f5d244;transition:.2s}
+button:hover{transform:translateY(-2px);filter:brightness(1.08)}button.secondary{background:#202e49;color:#dceaff;box-shadow:none;border:1px solid #405678}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}.hint{font-size:13px;color:#91a9c7;line-height:1.8}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.mobile{display:none;grid-template-columns:repeat(3,48px);gap:6px;justify-content:center;margin:16px auto 0}.mobile button{padding:10px 0}.mobile button:nth-child(1){grid-column:2}.mobile button:nth-child(2){grid-column:1;grid-row:2}.mobile button:nth-child(3){grid-column:2;grid-row:2}.mobile button:nth-child(4){grid-column:3;grid-row:2}
+@media(max-width:650px){body{padding:10px}.gamebox{padding:7px}.overlay{inset:7px}.mobile{display:grid}.hint{width:100%;text-align:center}.stat{min-width:85px;padding:8px 10px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>🐍 <span class="glow">مار نئون</span></h1>
+  <div class="stats">
+    <div class="stat"><small>امتیاز</small><b id="score">۰</b></div>
+    <div class="stat"><small>رکورد</small><b id="best">۰</b></div>
+    <div class="stat"><small>سرعت</small><b id="level">۱</b></div>
+  </div>
+</header>
+<div class="gamebox">
+  <canvas id="game" width="800" height="516" aria-label="صفحه بازی مار"></canvas>
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <h2 id="headline">آماده‌ای؟</h2>
+      <p id="message">سیب‌های درخشان را جمع کن، بزرگ‌تر شو و به دیوارها یا بدن خودت برخورد نکن!<br>حرکت با کلیدهای جهت‌دار یا WASD</p>
+      <button id="start">شروع بازی</button>
+    </div>
+  </div>
+</div>
+<div class="controls">
+  <div class="hint">⌨️ حرکت: کلیدهای جهت‌دار یا W A S D &nbsp; • &nbsp; مکث: Space یا P<br>🍎 هر خوراکی = ۱۰ امتیاز؛ هر ۵۰ امتیاز سرعت بیشتر می‌شود.</div>
+  <div class="actions"><button class="secondary" id="pause">⏸ مکث</button><button class="secondary" id="restart">↻ شروع دوباره</button></div>
+</div>
+<div class="mobile" aria-label="کنترل لمسی">
+  <button data-dir="up">▲</button><button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+</div>
+</div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),levelEl=document.getElementById('level');
+const overlay=document.getElementById('overlay'),headline=document.getElementById('headline'),message=document.getElementById('message');
+const startBtn=document.getElementById('start'),pauseBtn=document.getElementById('pause');
+const cols=40,rows=26,cell=20;
+let snake,dir,nextDir,food,score,best=Number(localStorage.getItem('neonSnakeBest')||0),running=false,paused=false,over=false,last=0,acc=0,step=115,particles=[];
+bestEl.textContent=fa(best);
+function fa(n){return Number(n).toLocaleString('fa-IR')}
+function randFood(){let p;do{p={x:Math.floor(Math.random()*cols),y:Math.floor(Math.random()*rows)}}while(snake.some(s=>s.x===p.x&&s.y===p.y));return p}
+function reset(){snake=[{x:12,y:13},{x:11,y:13},{x:10,y:13},{x:9,y:13}];dir={x:1,y:0};nextDir={x:1,y:0};score=0;step=115;food=randFood();particles=[];over=false;paused=false;running=true;updateStats();overlay.classList.add('hidden');pauseBtn.textContent='⏸ مکث';last=0;acc=0;requestAnimationFrame(loop)}
+function updateStats(){scoreEl.textContent=fa(score);bestEl.textContent=fa(best);levelEl.textContent=fa(1+Math.floor(score/50))}
+function setDirection(x,y){if(x!==-dir.x||y!==-dir.y)nextDir={x,y}}
+function endGame(){running=false;over=true;headline.textContent='بازی تمام شد!';message.innerHTML=`امتیازت <b style="color:#ffd166">${fa(score)}</b> بود. دوباره تلاش کن و رکوردت را بشکن!`;startBtn.textContent='بازی دوباره';overlay.classList.remove('hidden')}
+function togglePause(){if(over||!running)return;paused=!paused;pauseBtn.textContent=paused?'▶ ادامه':'⏸ مکث';if(paused){headline.textContent='بازی متوقف شد';message.textContent='هر وقت آماده‌ای ادامه بده!';startBtn.textContent='ادامه بازی';overlay.classList.remove('hidden')}else{overlay.classList.add('hidden');last=0;requestAnimationFrame(loop)}}
+function burst(x,y){for(let i=0;i<14;i++)particles.push({x:(x+.5)*cell,y:(y+.5)*cell,vx:(Math.random()-.5)*4,vy:(Math.random()-.5)*4,life:1})}
+function tick(){dir=nextDir;const head={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+ if(head.x<0||head.x>=cols||head.y<0||head.y>=rows||snake.slice(0,-1).some(s=>s.x===head.x&&s.y===head.y)){endGame();return}
+ snake.unshift(head);
+ if(head.x===food.x&&head.y===food.y){score+=10;burst(food.x,food.y);food=randFood();step=Math.max(55,115-Math.floor(score/50)*7);if(score>best){best=score;localStorage.setItem('neonSnakeBest',best)}updateStats()}else snake.pop();
+}
+function draw(){ctx.clearRect(0,0,800,520);
+ const grad=ctx.createLinearGradient(0,0,800,520);grad.addColorStop(0,'#0c1b31');grad.addColorStop(1,'#081020');ctx.fillStyle=grad;ctx.fillRect(0,0,800,520);
+ ctx.strokeStyle='#29415c33';ctx.lineWidth=1;for(let x=0;x<=800;x+=cell){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,520);ctx.stroke()}for(let y=0;y<=520;y+=cell){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(800,y);ctx.stroke()}
+ // food glow
+ let fx=(food.x+.5)*cell,fy=(food.y+.5)*cell;ctx.shadowBlur=25;ctx.shadowColor='#ff4fa3';ctx.fillStyle='#ff4fa3';ctx.beginPath();ctx.arc(fx,fy,8+Math.sin(Date.now()/130)*1.5,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#ffd0e5';ctx.beginPath();ctx.arc(fx-2,fy-3,2.5,0,Math.PI*2);ctx.fill();
+ snake.forEach((s,i)=>{let x=s.x*cell+2,y=s.y*cell+2;let g=ctx.createLinearGradient(x,y,x+cell,y+cell);g.addColorStop(0,i===0?'#b5fff1':'#43f5d2');g.addColorStop(1,i===0?'#36cbb7':'#168c91');ctx.shadowBlur=i===0?18:9;ctx.shadowColor='#43f5d2';ctx.fillStyle=g;roundRect(x,y,16,16,5);ctx.fill();ctx.shadowBlur=0;
+ if(i===0){ctx.fillStyle='#06202a';let ex=x+8+(dir.x*3),ey=y+8+(dir.y*3);ctx.beginPath();ctx.arc(ex-3,ey-2,1.7,0,7);ctx.arc(ex+3,ey-2,1.7,0,7);ctx.fill()}
+ });
+ particles=particles.filter(p=>p.life>0);particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.life-=.045;ctx.globalAlpha=p.life;ctx.fillStyle='#ffd166';ctx.fillRect(p.x,p.y,3,3)});ctx.globalAlpha=1;
+}
+function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function loop(t){if(!running||paused)return;if(!last)last=t;acc+=Math.min(50,t-last);last=t;while(acc>=step){tick();acc-=step;if(!running)break}draw();if(running)requestAnimationFrame(loop)}
+document.addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k))e.preventDefault();if(k==='arrowup'||k==='w')setDirection(0,-1);if(k==='arrowdown'||k==='s')setDirection(0,1);if(k==='arrowleft'||k==='a')setDirection(-1,0);if(k==='arrowright'||k==='d')setDirection(1,0);if(k===' '||k==='p')togglePause();if((k==='enter')&&(!running||over))reset()});
+document.querySelectorAll('[data-dir]').forEach(b=>b.addEventListener('click',()=>{let d=b.dataset.dir;if(d==='up')setDirection(0,-1);if(d==='down')setDirection(0,1);if(d==='left')setDirection(-1,0);if(d==='right')setDirection(1,0)}));
+startBtn.onclick=()=>{if(paused){paused=false;overlay.classList.add('hidden');pauseBtn.textContent='⏸ مکث';last=0;requestAnimationFrame(loop)}else reset()};
+pauseBtn.onclick=togglePause;document.getElementById('restart').onclick=reset;
+draw();updateStats();
+</script>
+</body></html>'''
+path = Path("/mnt/data/neon_snake_game.html")
+path.write_text(html, encoding="utf-8")
+print(f"ساخته شد: {path}")
